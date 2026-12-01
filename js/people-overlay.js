@@ -19,6 +19,9 @@
     var closeEls = overlay.querySelectorAll('.js-people-overlay-close');
     var lightboxItems = [];
     var lightboxIndex = 0;
+    var resetViewer = window.setupPortfolioPhotoViewer(lightbox, lightboxImgEl, function(direction) {
+      showLightboxAt(lightboxIndex + direction);
+    });
 
     function collectLightboxItems() {
       lightboxItems = [];
@@ -75,6 +78,7 @@
       lightboxImgEl.src = item.src;
       lightboxImgEl.alt = item.alt;
       lightboxCaptionEl.textContent = item.caption || '';
+      resetViewer();
       updateLightboxCounter();
     }
 
@@ -94,6 +98,7 @@
       lightboxImgEl.alt = '';
       lightboxCounterEl.textContent = '';
       lightboxCaptionEl.textContent = '';
+      resetViewer();
     }
 
     function markCaptionParagraphs() {

@@ -1,6 +1,154 @@
 (function() {
   'use strict';
 
+  // Both the gallery grid and People use the same full-screen photo viewer.
+  window.setupPortfolioPhotoViewer = function(root, image, goToAdjacentPhoto) {
+    var stage = root.querySelector('.photo-lightbox__stage');
+    var toolbar = root.querySelector('.photo-lightbox__toolbar');
+    var closeButton = toolbar.querySelector('.photo-lightbox__close');
+    var controls = document.createElement('div');
+    controls.className = 'photo-lightbox__zoom';
+
+    function addButton(label, symbol) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.setAttribute('aria-label', label);
+      button.title = label;
+      button.textContent = symbol;
+      controls.appendChild(button);
+      return button;
+    }
+
+    var zoomOut = addButton('Уменьшить фото', '−');
+    var zoomIn = addButton('Приблизить фото', '+');
+    toolbar.insertBefore(controls, closeButton);
+    image.draggable = false;
+
+    var scale = 1;
+    var offsetX = 0;
+    var offsetY = 0;
+    var pointers = new Map();
+    var swipeStart = null;
+
+    function maxScale() {
+      if (!image.complete || !image.naturalWidth || !image.offsetWidth) return 1;
+      return Math.max(3, image.naturalWidth / image.offsetWidth);
+    }
+
+    function limit(value, max) {
+      return Math.max(-max, Math.min(value, max));
+    }
+
+    function render() {
+      var zoomed = scale > 1;
+      var limitX = Math.max(0, (image.offsetWidth * scale - stage.clientWidth) / 2);
+      var limitY = Math.max(0, (image.offsetHeight * scale - stage.clientHeight) / 2);
+      offsetX = zoomed ? limit(offsetX, limitX) : 0;
+      offsetY = zoomed ? limit(offsetY, limitY) : 0;
+      image.style.transform = zoomed
+        ? 'translate(' + offsetX + 'px, ' + offsetY + 'px) scale(' + scale + ')'
+        : '';
+      stage.classList.toggle('is-zoomed', zoomed);
+      zoomOut.disabled = !zoomed;
+      zoomIn.disabled = scale >= maxScale();
+    }
+
+    function reset() {
+      scale = 1;
+      swipeStart = null;
+      pointers.clear();
+      render();
+    }
+
+    function zoomAt(nextScale, from, to) {
+      var clampedScale = Math.max(1, Math.min(nextScale, maxScale()));
+      if (clampedScale < 1.01) clampedScale = 1;
+      var ratio = clampedScale / scale;
+      if (from) {
+        var rect = stage.getBoundingClientRect();
+        var centerX = rect.left + rect.width / 2;
+        var centerY = rect.top + rect.height / 2;
+        offsetX = to.x - centerX - (from.x - centerX - offsetX) * ratio;
+        offsetY = to.y - centerY - (from.y - centerY - offsetY) * ratio;
+      } else {
+        offsetX *= ratio;
+        offsetY *= ratio;
+      }
+      scale = clampedScale;
+      render();
+    }
+
+    function point(event) {
+      return { x: event.clientX, y: event.clientY };
+    }
+
+    function midpoint(a, b) {
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    }
+
+    zoomIn.addEventListener('click', function() { zoomAt(scale * 1.5); });
+    zoomOut.addEventListener('click', function() { zoomAt(scale / 1.5); });
+    image.addEventListener('load', render);
+    image.addEventListener('error', render);
+    window.addEventListener('resize', render);
+
+    stage.addEventListener('dblclick', function(event) {
+      if (event.target !== image) return;
+      var position = point(event);
+      zoomAt(scale > 1 ? 1 : 2, position, position);
+    });
+
+    stage.addEventListener('pointerdown', function(event) {
+      if (event.button !== 0 || pointers.size >= 2) return;
+      var position = point(event);
+      swipeStart = pointers.size === 0 && scale === 1 && event.pointerType === 'touch'
+        ? position
+        : null;
+      pointers.set(event.pointerId, position);
+      event.target.setPointerCapture(event.pointerId);
+    });
+
+    stage.addEventListener('pointermove', function(event) {
+      var previous = pointers.get(event.pointerId);
+      if (!previous) return;
+      var current = point(event);
+      pointers.set(event.pointerId, current);
+      if (pointers.size === 2) {
+        var other = Array.from(pointers.entries()).find(function(entry) {
+          return entry[0] !== event.pointerId;
+        })[1];
+        var oldDistance = Math.hypot(previous.x - other.x, previous.y - other.y);
+        var newDistance = Math.hypot(current.x - other.x, current.y - other.y);
+        if (oldDistance > 0) {
+          zoomAt(scale * newDistance / oldDistance, midpoint(previous, other), midpoint(current, other));
+        }
+      } else if (scale > 1) {
+        offsetX += current.x - previous.x;
+        offsetY += current.y - previous.y;
+        render();
+      }
+    });
+
+    function cancelPointer(event) {
+      if (pointers.delete(event.pointerId)) swipeStart = null;
+    }
+
+    stage.addEventListener('pointercancel', cancelPointer);
+    stage.addEventListener('lostpointercapture', cancelPointer);
+    stage.addEventListener('pointerup', function(event) {
+      if (!pointers.delete(event.pointerId) || !swipeStart) return;
+      var dx = event.clientX - swipeStart.x;
+      var dy = event.clientY - swipeStart.y;
+      swipeStart = null;
+      if (Math.abs(dx) >= 48 && Math.abs(dx) >= Math.abs(dy) * 1.35) {
+        goToAdjacentPhoto(dx < 0 ? 1 : -1);
+      }
+    });
+
+    reset();
+    return reset;
+  };
+
   document.addEventListener('DOMContentLoaded', function() {
     var root = document.getElementById('photoLightbox');
     if (!root) return;
@@ -11,12 +159,14 @@
     var btnPrev = document.getElementById('photoLightboxPrev');
     var btnNext = document.getElementById('photoLightboxNext');
     var closeEls = root.querySelectorAll('.js-photo-lightbox-close');
-    var stage = root.querySelector('.photo-lightbox__stage');
 
     if (!grid || !imgEl || !counterEl || !btnPrev || !btnNext) return;
 
     var items = [];
     var index = 0;
+    var resetViewer = window.setupPortfolioPhotoViewer(root, imgEl, function(direction) {
+      showAt(index + direction);
+    });
 
     function collectItems() {
       items = [];
@@ -38,6 +188,7 @@
       var item = items[index];
       imgEl.src = item.src;
       imgEl.alt = item.alt;
+      resetViewer();
       updateCounter();
     }
 
@@ -55,6 +206,7 @@
       document.body.classList.remove('photo-lightbox-open');
       imgEl.removeAttribute('src');
       imgEl.alt = '';
+      resetViewer();
     }
 
     function onGridClick(e) {
@@ -114,52 +266,5 @@
       }
     });
 
-    // Свайп влево/вправо по кадру (мобильные)
-    if (stage) {
-      var swipeStartX = null;
-      var swipeStartY = null;
-
-      stage.addEventListener(
-        'touchstart',
-        function(e) {
-          if (root.hidden || !e.touches || !e.touches.length) return;
-          swipeStartX = e.touches[0].clientX;
-          swipeStartY = e.touches[0].clientY;
-        },
-        { passive: true },
-      );
-
-      stage.addEventListener(
-        'touchend',
-        function(e) {
-          if (root.hidden || swipeStartX === null) return;
-          var t = e.changedTouches && e.changedTouches[0];
-          if (!t) {
-            swipeStartX = null;
-            swipeStartY = null;
-            return;
-          }
-          var dx = t.clientX - swipeStartX;
-          var dy = t.clientY - swipeStartY;
-          swipeStartX = null;
-          swipeStartY = null;
-          var minDist = 48;
-          var ratio = 1.35;
-          if (Math.abs(dx) < minDist || Math.abs(dx) < Math.abs(dy) * ratio) return;
-          if (dx < 0) showAt(index + 1);
-          else showAt(index - 1);
-        },
-        { passive: true },
-      );
-
-      stage.addEventListener(
-        'touchcancel',
-        function() {
-          swipeStartX = null;
-          swipeStartY = null;
-        },
-        { passive: true },
-      );
-    }
   });
 })();

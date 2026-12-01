@@ -1,7 +1,7 @@
 .video-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 2px;
   width: 100%;
 }
 
@@ -17,7 +17,6 @@
   font: inherit;
   color: inherit;
   background: transparent;
-  border-radius: 4px;
 }
 
 .video-grid__card:focus {
@@ -36,7 +35,6 @@
   aspect-ratio: 16 / 9;
   overflow: hidden;
   background: #111;
-  border-radius: 4px;
 }
 
 .video-grid__poster {
@@ -93,7 +91,6 @@
 @media (max-width: 768px) {
   .video-grid {
     grid-template-columns: 1fr;
-    gap: 12px;
     width: 100%;
   }
 

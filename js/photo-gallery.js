@@ -149,38 +149,11 @@
     return reset;
   };
 
-  function startTileMotions(grid, stills, lightbox) {
+  function startTileMotions(grid, lightbox) {
     var tiles = grid.querySelectorAll('[data-motion-src]');
     if (!tiles.length || !('IntersectionObserver' in window)) return function() {};
     var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    var ready = false;
     var states = new Map();
-
-    function finishPhoto(image) {
-      if (image.complete) return Promise.resolve();
-      return new Promise(function(resolve) {
-        function done() {
-          image.removeEventListener('load', done);
-          image.removeEventListener('error', done);
-          resolve();
-        }
-        image.addEventListener('load', done);
-        image.addEventListener('error', done);
-        // Below-the-fold stills must load even if the visitor stays at the top.
-        if (image.getBoundingClientRect().top >= window.innerHeight) image.fetchPriority = 'low';
-        image.loading = 'eager';
-      });
-    }
-
-    function startClock() {
-      if (reducedMotion.matches) return;
-      Promise.all(Array.from(stills, finishPhoto)).then(function() {
-        window.setTimeout(function() {
-          ready = true;
-          syncAll();
-        }, 1000);
-      });
-    }
 
     function makeVideo(tile, state) {
       var motion = document.createElement('video');
@@ -191,12 +164,10 @@
       motion.playsInline = true;
       motion.preload = 'none';
       motion.setAttribute('aria-hidden', 'true');
+      // Keep the last video frame visible while the browser seeks back to the start.
       motion.addEventListener('playing', function() {
         motion.classList.add('is-playing');
-      });
-      ['waiting', 'pause'].forEach(function(type) {
-        motion.addEventListener(type, function() { motion.classList.remove('is-playing'); });
-      });
+      }, { once: true });
       motion.addEventListener('error', function() {
         state.failed = true;
         motion.remove();
@@ -206,19 +177,39 @@
       return motion;
     }
 
-    function sync(state, tile) {
-      if (!ready || reducedMotion.matches || document.hidden || !lightbox.hidden || !state.visible) {
-        if (state.video && !state.video.paused) state.video.pause();
-        return;
-      }
-      if (state.failed) return;
-      if (!state.video) state.video = makeVideo(tile, state);
+    function canPlay(state) {
+      return state.visible && !state.failed && !reducedMotion.matches &&
+        !document.hidden && lightbox.hidden && state.still.complete && state.still.naturalWidth > 0;
+    }
+
+    function play(state) {
       if (!state.video.paused) return;
       state.video.play().catch(function(error) {
         if (error.name === 'AbortError') return;
         state.failed = true;
         state.video.remove();
       });
+    }
+
+    function sync(state, tile) {
+      if (!canPlay(state)) {
+        if (state.timer !== null) {
+          window.clearTimeout(state.timer);
+          state.timer = null;
+        }
+        if (state.video && !state.video.paused) state.video.pause();
+        return;
+      }
+      if (state.video) {
+        play(state);
+      } else if (state.timer === null) {
+        state.timer = window.setTimeout(function() {
+          state.timer = null;
+          if (!canPlay(state)) return;
+          state.video = makeVideo(tile, state);
+          play(state);
+        }, 1000);
+      }
     }
 
     function syncAll() {
@@ -234,15 +225,15 @@
     }, { threshold: 0.15 });
 
     tiles.forEach(function(tile) {
-      states.set(tile, { visible: false, video: null, failed: false });
+      var still = tile.querySelector('img');
+      if (!still) return;
+      var state = { still: still, visible: false, timer: null, video: null, failed: false };
+      states.set(tile, state);
+      still.addEventListener('load', function() { sync(state, tile); });
       observer.observe(tile);
     });
     document.addEventListener('visibilitychange', syncAll);
-    reducedMotion.addEventListener('change', function() {
-      if (ready) syncAll();
-      else startClock();
-    });
-    startClock();
+    if (reducedMotion.addEventListener) reducedMotion.addEventListener('change', syncAll);
     return syncAll;
   }
 
@@ -260,7 +251,7 @@
     if (!grid || !imgEl || !counterEl || !btnPrev || !btnNext) return;
 
     var stills = grid.querySelectorAll('.photo-grid__cell > img:first-child');
-    var syncTileMotions = startTileMotions(grid, stills, root);
+    var syncTileMotions = startTileMotions(grid, root);
 
     var items = [];
     var index = 0;
@@ -271,7 +262,7 @@
     function collectItems() {
       items = [];
       for (var i = 0; i < stills.length; i++) {
-        items.push({ src: stills[i].src, alt: stills[i].alt || '' });
+        items.push({ src: stills[i].dataset.fullSrc || stills[i].src, alt: stills[i].alt || '' });
       }
     }
 

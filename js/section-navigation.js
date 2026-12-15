@@ -205,30 +205,20 @@
       motion.finished.then(clearMotion, function() {});
     }
 
-    function queueHint(panel) {
+    function showWhenVisible(panel) {
       if (!panel || touched) return;
       if (document.hidden) {
-        document.addEventListener('visibilitychange', function() { queueHint(panel); }, { once: true });
+        document.addEventListener('visibilitychange', function() { showWhenVisible(panel); }, { once: true });
       } else {
-        window.setTimeout(function() {
-          if (document.hidden) queueHint(panel);
-          else showHint(panel);
-        }, 650);
+        showHint(panel);
       }
     }
 
     var next = sections[nextIndex];
     var previous = sections[previousIndex];
-    preparePreview(next).then(function(panel) {
-      if (!panel) return;
-      var firstPhoto = panel.querySelector('img');
-      if (!firstPhoto || typeof firstPhoto.decode !== 'function') {
-        queueHint(panel);
-        return;
-      }
-      var photoReady = firstPhoto.decode().catch(function() {});
-      var limit = new Promise(function(resolve) { window.setTimeout(resolve, 1200); });
-      Promise.race([photoReady, limit]).then(function() { queueHint(panel); });
+    var hintDelay = new Promise(function(resolve) { window.setTimeout(resolve, 3000); });
+    Promise.all([preparePreview(next), hintDelay]).then(function(results) {
+      showWhenVisible(results[0]);
     });
     preparePreview(previous);
 

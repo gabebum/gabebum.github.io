@@ -3,9 +3,11 @@
   {% for photo in photos %}
   <figure class="photo-grid__cell" tabindex="0" role="button" aria-label="Открыть фото {{ loop.index }} из {{ photos | length }}"{% if photo.motionSrc %} data-motion-src="{{ photo.motionSrc }}"{% if photo.motionCenter %} data-motion-center{% endif %}{% endif %}>
     <img
-      src="{{ photo.src }}"
+      src="{{ photo.thumbSrc or photo.src }}"{% if photo.thumbSrc %}
+      data-full-src="{{ photo.src }}"{% endif %}
       alt="{{ photo.alt | default('') }}"
-      loading="lazy"
+      loading="{{ 'eager' if loop.index <= 4 else 'lazy' }}"{% if loop.first %}
+      fetchpriority="high"{% endif %}
       decoding="async"
     >
   </figure>

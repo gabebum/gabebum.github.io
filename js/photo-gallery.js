@@ -149,11 +149,12 @@
     return reset;
   };
 
-  function startTileMotions(grid, stills) {
+  function startTileMotions(grid, stills, lightbox) {
     var tiles = grid.querySelectorAll('[data-motion-src]');
-    if (!tiles.length) return;
+    if (!tiles.length || !('IntersectionObserver' in window)) return function() {};
     var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    if (reducedMotion.matches) return;
+    var ready = false;
+    var states = new Map();
 
     function finishPhoto(image) {
       if (image.complete) return Promise.resolve();
@@ -171,27 +172,78 @@
       });
     }
 
-    Promise.all(Array.from(stills, finishPhoto)).then(function() {
-      window.setTimeout(function() {
-        if (reducedMotion.matches) return;
-        tiles.forEach(function(tile) {
-          var motion = document.createElement('video');
-          motion.className = 'photo-grid__motion';
-          motion.defaultMuted = true;
-          motion.muted = true;
-          motion.loop = true;
-          motion.playsInline = true;
-          motion.setAttribute('aria-hidden', 'true');
-          motion.addEventListener('playing', function() {
-            motion.classList.add('is-playing');
-          }, { once: true });
-          motion.addEventListener('error', function() { motion.remove(); }, { once: true });
-          motion.src = tile.dataset.motionSrc;
-          tile.appendChild(motion);
-          motion.play().catch(function() { motion.remove(); });
-        });
-      }, 1000);
+    function startClock() {
+      if (reducedMotion.matches) return;
+      Promise.all(Array.from(stills, finishPhoto)).then(function() {
+        window.setTimeout(function() {
+          ready = true;
+          syncAll();
+        }, 1000);
+      });
+    }
+
+    function makeVideo(tile, state) {
+      var motion = document.createElement('video');
+      motion.className = 'photo-grid__motion';
+      motion.defaultMuted = true;
+      motion.muted = true;
+      motion.loop = true;
+      motion.playsInline = true;
+      motion.preload = 'none';
+      motion.setAttribute('aria-hidden', 'true');
+      motion.addEventListener('playing', function() {
+        motion.classList.add('is-playing');
+      });
+      ['waiting', 'pause'].forEach(function(type) {
+        motion.addEventListener(type, function() { motion.classList.remove('is-playing'); });
+      });
+      motion.addEventListener('error', function() {
+        state.failed = true;
+        motion.remove();
+      }, { once: true });
+      motion.src = tile.dataset.motionSrc;
+      tile.appendChild(motion);
+      return motion;
+    }
+
+    function sync(state, tile) {
+      if (!ready || reducedMotion.matches || document.hidden || !lightbox.hidden || !state.visible) {
+        if (state.video && !state.video.paused) state.video.pause();
+        return;
+      }
+      if (state.failed) return;
+      if (!state.video) state.video = makeVideo(tile, state);
+      if (!state.video.paused) return;
+      state.video.play().catch(function(error) {
+        if (error.name === 'AbortError') return;
+        state.failed = true;
+        state.video.remove();
+      });
+    }
+
+    function syncAll() {
+      states.forEach(sync);
+    }
+
+    var observer = new IntersectionObserver(function(entries) {
+      entries.forEach(function(entry) {
+        var state = states.get(entry.target);
+        state.visible = entry.isIntersecting && entry.intersectionRatio >= 0.15;
+        sync(state, entry.target);
+      });
+    }, { threshold: 0.15 });
+
+    tiles.forEach(function(tile) {
+      states.set(tile, { visible: false, video: null, failed: false });
+      observer.observe(tile);
     });
+    document.addEventListener('visibilitychange', syncAll);
+    reducedMotion.addEventListener('change', function() {
+      if (ready) syncAll();
+      else startClock();
+    });
+    startClock();
+    return syncAll;
   }
 
   document.addEventListener('DOMContentLoaded', function() {
@@ -208,7 +260,7 @@
     if (!grid || !imgEl || !counterEl || !btnPrev || !btnNext) return;
 
     var stills = grid.querySelectorAll('.photo-grid__cell > img:first-child');
-    startTileMotions(grid, stills);
+    var syncTileMotions = startTileMotions(grid, stills, root);
 
     var items = [];
     var index = 0;
@@ -243,6 +295,7 @@
       collectItems();
       if (!items.length) return;
       root.hidden = false;
+      syncTileMotions();
       document.body.classList.add('photo-lightbox-open');
       showAt(atIndex);
       root.focus();
@@ -250,6 +303,7 @@
 
     function close() {
       root.hidden = true;
+      syncTileMotions();
       document.body.classList.remove('photo-lightbox-open');
       imgEl.removeAttribute('src');
       imgEl.alt = '';

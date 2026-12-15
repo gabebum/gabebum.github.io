@@ -1,7 +1,7 @@
 {% macro render(photos) %}
 <div class="photo-grid" data-photo-lightbox>
   {% for photo in photos %}
-  <figure class="photo-grid__cell" tabindex="0" role="button" aria-label="Открыть фото {{ loop.index }} из {{ photos | length }}">
+  <figure class="photo-grid__cell" tabindex="0" role="button" aria-label="Открыть фото {{ loop.index }} из {{ photos | length }}"{% if photo.motionSrc %} data-motion-src="{{ photo.motionSrc }}"{% endif %}>
     <img
       src="{{ photo.src }}"
       alt="{{ photo.alt | default('') }}"

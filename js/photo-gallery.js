@@ -149,6 +149,51 @@
     return reset;
   };
 
+  function startTileMotions(grid, stills) {
+    var tiles = grid.querySelectorAll('[data-motion-src]');
+    if (!tiles.length) return;
+    var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (reducedMotion.matches) return;
+
+    function finishPhoto(image) {
+      if (image.complete) return Promise.resolve();
+      return new Promise(function(resolve) {
+        function done() {
+          image.removeEventListener('load', done);
+          image.removeEventListener('error', done);
+          resolve();
+        }
+        image.addEventListener('load', done);
+        image.addEventListener('error', done);
+        // Below-the-fold stills must load even if the visitor stays at the top.
+        if (image.getBoundingClientRect().top >= window.innerHeight) image.fetchPriority = 'low';
+        image.loading = 'eager';
+      });
+    }
+
+    Promise.all(Array.from(stills, finishPhoto)).then(function() {
+      window.setTimeout(function() {
+        if (reducedMotion.matches) return;
+        tiles.forEach(function(tile) {
+          var motion = document.createElement('video');
+          motion.className = 'photo-grid__motion';
+          motion.defaultMuted = true;
+          motion.muted = true;
+          motion.loop = true;
+          motion.playsInline = true;
+          motion.setAttribute('aria-hidden', 'true');
+          motion.addEventListener('playing', function() {
+            motion.classList.add('is-playing');
+          }, { once: true });
+          motion.addEventListener('error', function() { motion.remove(); }, { once: true });
+          motion.src = tile.dataset.motionSrc;
+          tile.appendChild(motion);
+          motion.play().catch(function() { motion.remove(); });
+        });
+      }, 1000);
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', function() {
     var root = document.getElementById('photoLightbox');
     if (!root) return;
@@ -162,6 +207,9 @@
 
     if (!grid || !imgEl || !counterEl || !btnPrev || !btnNext) return;
 
+    var stills = grid.querySelectorAll('.photo-grid__cell > img:first-child');
+    startTileMotions(grid, stills);
+
     var items = [];
     var index = 0;
     var resetViewer = window.setupPortfolioPhotoViewer(root, imgEl, function(direction) {
@@ -170,9 +218,8 @@
 
     function collectItems() {
       items = [];
-      var imgs = grid.querySelectorAll('.photo-grid__cell img');
-      for (var i = 0; i < imgs.length; i++) {
-        items.push({ src: imgs[i].src, alt: imgs[i].alt || '' });
+      for (var i = 0; i < stills.length; i++) {
+        items.push({ src: stills[i].src, alt: stills[i].alt || '' });
       }
     }
 
@@ -214,9 +261,7 @@
       if (!cell || !grid.contains(cell)) return;
       var img = cell.querySelector('img');
       if (!img) return;
-      collectItems();
-      var imgs = grid.querySelectorAll('.photo-grid__cell img');
-      var idx = Array.prototype.indexOf.call(imgs, img);
+      var idx = Array.prototype.indexOf.call(stills, img);
       if (idx >= 0) open(idx);
     }
 
@@ -227,9 +272,7 @@
       e.preventDefault();
       var img = cell.querySelector('img');
       if (!img) return;
-      collectItems();
-      var imgs = grid.querySelectorAll('.photo-grid__cell img');
-      var idx = Array.prototype.indexOf.call(imgs, img);
+      var idx = Array.prototype.indexOf.call(stills, img);
       if (idx >= 0) open(idx);
     }
 
